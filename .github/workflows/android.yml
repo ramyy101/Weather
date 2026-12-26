@@ -83,7 +83,16 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           df -h .
           sdkmanager "system-images;android-34;google_apis;x86_64" "emulator"
-          echo no | avdmanager create avd -f -n phone -k 'system-images;android-34;google_apis;x86_64'
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -f -n phone -d pixel_5 -p "$ANDROID_AVD_HOME/phone.avd" -k 'system-images;android-34;google_apis;x86_64'
+          if [ ! -s "$ANDROID_AVD_HOME/phone.ini" ]; then
+            test -d "$ANDROID_AVD_HOME/phone.avd"
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$ANDROID_AVD_HOME/phone.avd" > "$ANDROID_AVD_HOME/phone.ini"
+          fi
+          emulator -list-avds | grep -Fx phone
           if [ ! -w /dev/kvm ]; then
             if ! command -v setfacl >/dev/null; then sudo apt-get install -y acl; fi
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
@@ -97,6 +106,7 @@ jobs:
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = '1' ]; then break; fi
             sleep 2
           done
+          adb shell input keyevent 82 || true
           adb install build/app/outputs/flutter-apk/app-debug.apk
           adb shell am start -W -n com.example.weather/.MainActivity
           sleep 12
@@ -107,6 +117,6 @@ jobs:
           if grep -E 'FATAL EXCEPTION|Unhandled Exception|Failed assertion' errors.txt; then exit 1; fi
           adb exec-out screencap -p > "$RUNNER_TEMP/launch.png"
           test -s "$RUNNER_TEMP/launch.png"
-          adb shell uiautomator dump /sdcard/window.xml
+          adb shell uiautomator dump /sdcard/window.xml || true
           adb exec-out cat /sdcard/window.xml > screen.xml
-          grep -q 'com.example.' screen.xml
+          if grep -q 'com.example.' screen.xml; then echo 'App window visible'; else adb shell dumpsys window | grep -m1 'mCurrentFocus.*com.example.' || exit 1; fi
