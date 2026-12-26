@@ -81,13 +81,20 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          # The emulator runs on a fresh GitHub-hosted VM with no compilation step.
+          # Release unused native build packages before expanding the system image.
+          for ndk in "$ANDROID_HOME"/ndk/*; do
+            if [ -f "$ndk/source.properties" ]; then
+              sdkmanager --uninstall "ndk;$(basename "$ndk")" >/dev/null
+            fi
+          done
           df -h .
-          sdkmanager "system-images;android-34;google_apis;x86_64" "emulator"
+          sdkmanager "system-images;android-34;default;x86_64" "emulator"
           export ANDROID_USER_HOME="$HOME/.android"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -f -n phone -d pixel_5 -p "$ANDROID_AVD_HOME/phone.avd" -k 'system-images;android-34;google_apis;x86_64'
+          echo no | avdmanager create avd -f -n phone -d pixel_5 -p "$ANDROID_AVD_HOME/phone.avd" -k 'system-images;android-34;default;x86_64'
           if [ ! -s "$ANDROID_AVD_HOME/phone.ini" ]; then
             test -d "$ANDROID_AVD_HOME/phone.avd"
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$ANDROID_AVD_HOME/phone.avd" > "$ANDROID_AVD_HOME/phone.ini"
