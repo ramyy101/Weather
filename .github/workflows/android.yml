@@ -1,0 +1,62 @@
+name: Integration tests
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      CI: 'true'
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Flutter
+        run: |
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+      - name: Test widgets and compile debug APK
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter test
+          flutter build apk --debug
+      - name: Launch the app on an Android emulator
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "system-images;android-34;google_apis;x86_64" "emulator"
+          echo no | avdmanager create avd -f -n phone -k 'system-images;android-34;google_apis;x86_64'
+          if [ -w /dev/kvm ]; then
+            emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          else
+            sudo -E -u runner -g kvm "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          fi
+          emu=$!
+          trap 'adb emu kill || true' EXIT
+          adb start-server
+          for i in {1..120}; do
+            if ! kill -0 "$emu" 2>/dev/null; then tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = '1' ]; then break; fi
+            sleep 2
+          done
+          adb install build/app/outputs/flutter-apk/app-debug.apk
+          adb shell am start -W -n com.example.weather/.MainActivity
+          sleep 12
+          adb shell pidof com.example.weather
+          adb shell dumpsys activity activities | grep -E 'ResumedActivity.*com.example.weather|topResumedActivity.*com.example.weather'
+          adb logcat -d -s flutter:E AndroidRuntime:E >errors.txt
+          if grep -E 'FATAL EXCEPTION|Unhandled Exception|Failed assertion' errors.txt; then exit 1; fi
+          adb exec-out screencap -p > "$RUNNER_TEMP/launch.png"
+          test -s "$RUNNER_TEMP/launch.png"
