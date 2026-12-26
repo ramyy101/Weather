@@ -31,17 +31,34 @@ jobs:
           flutter pub get
           flutter test
           flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  smoke:
+    runs-on: ubuntu-24.04
+    needs: android
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: debug-apk
+          path: build/app/outputs/flutter-apk/
       - name: Launch the app on an Android emulator
-        timeout-minutes: 7
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          df -h .
           sdkmanager "system-images;android-34;google_apis;x86_64" "emulator"
           echo no | avdmanager create avd -f -n phone -k 'system-images;android-34;google_apis;x86_64'
           if [ -w /dev/kvm ]; then
-            emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+            emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader >"$RUNNER_TEMP/emulator.log" 2>&1 &
           else
-            sudo -E -u runner -g kvm "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+            sudo --preserve-env=ANDROID_HOME,ANDROID_SDK_ROOT,HOME,ANDROID_USER_HOME -u runner -g kvm "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader >"$RUNNER_TEMP/emulator.log" 2>&1 &
           fi
           emu=$!
           trap 'adb emu kill || true' EXIT
@@ -55,8 +72,12 @@ jobs:
           adb shell am start -W -n com.example.weather/.MainActivity
           sleep 12
           adb shell pidof com.example.weather
-          adb shell dumpsys activity activities | grep -E 'ResumedActivity.*com.example.weather|topResumedActivity.*com.example.weather'
+          adb shell dumpsys activity activities > activities.txt
+          grep -E 'ResumedActivity.*com.example.weather|topResumedActivity.*com.example.weather' activities.txt
           adb logcat -d -s flutter:E AndroidRuntime:E >errors.txt
           if grep -E 'FATAL EXCEPTION|Unhandled Exception|Failed assertion' errors.txt; then exit 1; fi
           adb exec-out screencap -p > "$RUNNER_TEMP/launch.png"
           test -s "$RUNNER_TEMP/launch.png"
+          adb shell uiautomator dump /sdcard/window.xml
+          adb exec-out cat /sdcard/window.xml > screen.xml
+          grep -q 'com.example.' screen.xml
