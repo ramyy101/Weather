@@ -1,0 +1,13 @@
+# GitHub language statistics only. These rules do not change source files or diffs.
+
+# Flutter runner and build templates. Keep custom native sources detectable.
+android/app/build.gradle.kts -linguist-detectable
+android/app/src/main/kotlin/com/example/weather/MainActivity.kt -linguist-detectable
+android/build.gradle.kts -linguist-detectable
+android/settings.gradle.kts -linguist-detectable
+ios/Runner/AppDelegate.swift -linguist-detectable
+ios/Runner/Runner-Bridging-Header.h -linguist-detectable
+ios/Runner/SceneDelegate.swift -linguist-detectable
+
+# Empty Flutter test templates. Remove these rules if native tests are added here.
+ios/RunnerTests/RunnerTests.swift -linguist-detectable
