@@ -2,7 +2,7 @@ name: Integration tests
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/android.yml']
+    paths: ['.github/workflows/android.yml', 'lib/**', 'test/**', 'pubspec.*']
 permissions:
   contents: read
   actions: read
